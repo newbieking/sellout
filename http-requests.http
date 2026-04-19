@@ -1,0 +1,342 @@
+### 沽清系统 HTTP 测试脚本
+### 适用于 JetBrains HTTP Client (IntelliJ IDEA / WebStorm)
+### 基础 URL 配置
+
+@baseUrl = http://localhost:8080
+@contentType = application/json
+
+### ============================================
+### 1. 创建沽清设置 - 按总数模式（永不取消）
+### ============================================
+POST {{baseUrl}}/api/sellout/config
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "sellOutType": "TOTAL",
+  "totalLimit": 100,
+  "totalAutoCancelType": 1
+}
+
+### ============================================
+### 2. 创建沽清设置 - 按总数模式（营业日结束取消）
+### ============================================
+POST {{baseUrl}}/api/sellout/config
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 2,
+  "sellOutType": "TOTAL",
+  "totalLimit": 50,
+  "totalAutoCancelType": 2
+}
+
+### ============================================
+### 3. 创建沽清设置 - 按周期模式（营业日周期）
+### ============================================
+POST {{baseUrl}}/api/sellout/config
+Content-Type: {{contentType}}
+
+{
+  "dishId": 2,
+  "specId": 3,
+  "sellOutType": "PERIOD",
+  "periodType": 1,
+  "periodSegments": [
+    {
+      "segmentName": "全天",
+      "startTime": "00:00:00",
+      "endTime": "23:59:59",
+      "periodLimit": 50,
+      "sortOrder": 0
+    }
+  ]
+}
+
+### ============================================
+### 4. 创建沽清设置 - 按周期模式（餐段周期）
+### ============================================
+POST {{baseUrl}}/api/sellout/config
+Content-Type: {{contentType}}
+
+{
+  "dishId": 3,
+  "specId": 5,
+  "sellOutType": "PERIOD",
+  "periodType": 2,
+  "periodSegments": [
+    {
+      "segmentName": "早餐",
+      "startTime": "06:00:00",
+      "endTime": "10:00:00",
+      "periodLimit": 10,
+      "sortOrder": 0
+    },
+    {
+      "segmentName": "午餐",
+      "startTime": "10:00:00",
+      "endTime": "14:00:00",
+      "periodLimit": 20,
+      "sortOrder": 1
+    },
+    {
+      "segmentName": "晚餐",
+      "startTime": "17:00:00",
+      "endTime": "21:00:00",
+      "periodLimit": 15,
+      "sortOrder": 2
+    }
+  ]
+}
+
+### ============================================
+### 5. 创建沽清设置 - 组合模式（限制总数的周期型）
+### ============================================
+### 营业日周期，每天限量30份，总共不超过200份
+POST {{baseUrl}}/api/sellout/config
+Content-Type: {{contentType}}
+
+{
+  "dishId": 4,
+  "specId": 6,
+  "sellOutType": "TOTAL_PERIOD",
+  "periodType": 1,
+  "combinedTotalLimit": 200,
+  "periodSegments": [
+    {
+      "segmentName": "全天",
+      "startTime": "00:00:00",
+      "endTime": "23:59:59",
+      "periodLimit": 30,
+      "sortOrder": 0
+    }
+  ]
+}
+
+### ============================================
+### 6. 创建沽清设置 - 组合模式（餐段周期）
+### ============================================
+### 餐段周期 + 总数限制
+POST {{baseUrl}}/api/sellout/config
+Content-Type: {{contentType}}
+
+{
+  "dishId": 2,
+  "specId": 4,
+  "sellOutType": "TOTAL_PERIOD",
+  "periodType": 2,
+  "combinedTotalLimit": 100,
+  "periodSegments": [
+    {
+      "segmentName": "午餐",
+      "startTime": "11:00:00",
+      "endTime": "14:00:00",
+      "periodLimit": 25,
+      "sortOrder": 0
+    },
+    {
+      "segmentName": "晚餐",
+      "startTime": "17:00:00",
+      "endTime": "21:00:00",
+      "periodLimit": 20,
+      "sortOrder": 1
+    }
+  ]
+}
+
+### ============================================
+### 7. 获取沽清配置详情
+### ============================================
+GET {{baseUrl}}/api/sellout/config/1
+
+### ============================================
+### 8. 更新沽清设置
+### ============================================
+PUT {{baseUrl}}/api/sellout/config/1
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "sellOutType": "TOTAL",
+  "totalLimit": 150,
+  "totalAutoCancelType": 1
+}
+
+### ============================================
+### 9. 取消沽清设置
+### ============================================
+DELETE {{baseUrl}}/api/sellout/config/1
+
+### ============================================
+### 10. 查询所有餐品列表及当前剩余沽清库存
+### ============================================
+### 场景需求1: 查询所有的餐品列表，并展示当前餐品的剩余沽清库存数量
+GET {{baseUrl}}/api/sellout/dishes
+
+### ============================================
+### 11. 查询已设置的所有餐品沽清库存情况
+### ============================================
+### 场景需求2: 查询已设置的所有餐品的沽清库存情况
+### 返回: 餐品名称，沽清库存总数（周期设置的没有总数），当前剩余的沽清库存数量
+GET {{baseUrl}}/api/sellout/status
+
+### ============================================
+### 12. 检查库存是否充足 - 充足
+### ============================================
+GET {{baseUrl}}/api/sellout/check?dishId=1&specId=1&quantity=5
+
+### ============================================
+### 13. 检查库存是否充足 - 不足
+### ============================================
+GET {{baseUrl}}/api/sellout/check?dishId=1&specId=1&quantity=999
+
+### ============================================
+### 14. 扣减沽清库存 - 正常扣减
+### ============================================
+POST {{baseUrl}}/api/sellout/deduct
+Content-Type: {{contentType}}
+
+{
+  "dishId": 3,
+  "specId": 5,
+  "orderNo": "ORDER20250403001",
+  "quantity": 5
+}
+
+### ============================================
+### 15. 扣减沽清库存 - 库存不足
+### ============================================
+POST {{baseUrl}}/api/sellout/deduct
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "orderNo": "ORDER20250403002",
+  "quantity": 999
+}
+
+### ============================================
+### 16. 回滚沽清库存 - 取消订单
+### ============================================
+POST {{baseUrl}}/api/sellout/rollback
+Content-Type: {{contentType}}
+
+{
+  "dishId": 3,
+  "specId": 5,
+  "orderNo": "ORDER20250403001",
+  "quantity": 5
+}
+
+### ============================================
+### 17. 多次扣减库存测试（用于测试总数限制）
+### ============================================
+### 第一次扣减
+POST {{baseUrl}}/api/sellout/deduct
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "orderNo": "ORDER20250403003",
+  "quantity": 30
+}
+
+### ============================================
+### 18. 第二次扣减
+### ============================================
+POST {{baseUrl}}/api/sellout/deduct
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "orderNo": "ORDER20250403004",
+  "quantity": 30
+}
+
+### ============================================
+### 19. 第三次扣减 - 将库存扣完
+### ============================================
+POST {{baseUrl}}/api/sellout/deduct
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "orderNo": "ORDER20250403005",
+  "quantity": 40
+}
+
+### ============================================
+### 20. 第四次扣减 - 库存不足应失败
+### ============================================
+POST {{baseUrl}}/api/sellout/deduct
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "orderNo": "ORDER20250403006",
+  "quantity": 10
+}
+
+### ============================================
+### 21. 查询最终库存状态
+### ============================================
+GET {{baseUrl}}/api/sellout/status
+
+### ============================================
+### 测试环境初始化数据（如需要重新初始化）
+### ============================================
+### 注意: 执行此部分前请确保数据库已初始化
+
+### 创建测试餐品
+# POST {{baseUrl}}/api/dish
+# Content-Type: {{contentType}}
+#
+# {
+#   "name": "测试菜品",
+#   "code": "TEST001",
+#   "status": 1
+# }
+
+### 创建测试规格
+# POST {{baseUrl}}/api/dish/specification
+# Content-Type: {{contentType}}
+#
+# {
+#   "dishId": 1,
+#   "specName": "标准份",
+#   "price": 38.00,
+#   "status": 1
+# }
+
+### ============================================
+### 测试场景说明
+### ============================================
+
+### 场景1: 按总数模式测试流程
+### 1. 执行请求 1 创建按总数模式配置
+### 2. 执行请求 10 查看餐品列表，确认有剩余库存 100
+### 3. 执行请求 11 查看沽清状态，确认总限制 100，剩余 100
+### 4. 执行请求 14 扣减 5 个
+### 5. 执行请求 11 查看沽清状态，确认剩余 95
+### 6. 执行请求 16 回滚 5 个
+### 7. 执行请求 11 查看沽清状态，确认剩余 100
+
+### 场景2: 按周期模式（餐段）测试流程
+### 1. 执行请求 4 创建餐段周期模式配置
+### 2. 根据当前时间判断所在餐段
+### 3. 执行请求 10 查看餐品列表，确认当前餐段和剩余库存
+### 4. 执行请求 14 修改 dishId 和 specId 为对应值进行扣减测试
+
+### 场景3: 组合模式测试流程
+### 1. 执行请求 5 或 6 创建组合模式配置
+### 2. 执行请求 10 查看餐品列表
+### 3. 测试同时受周期和总数限制的库存扣减
+### 4. 当任一限制达到上限时，应提示库存不足

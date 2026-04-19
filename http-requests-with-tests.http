@@ -1,0 +1,460 @@
+### 沽清系统 HTTP 测试脚本（带断言）
+### 适用于 JetBrains HTTP Client
+
+@baseUrl = http://localhost:8080
+@contentType = application/json
+
+### ============================================
+### 前置：清理数据（可选）
+### ============================================
+### 先取消可能存在的测试配置
+DELETE {{baseUrl}}/api/sellout/config/1
+
+> {%
+    client.test("清理数据请求完成", function() {
+        client.log("清理完成，可以继续测试");
+    });
+%}
+
+### ============================================
+### 测试1: 创建沽清设置 - 按总数模式
+### ============================================
+POST {{baseUrl}}/api/sellout/config
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "sellOutType": "TOTAL",
+  "totalLimit": 100,
+  "totalAutoCancelType": 1
+}
+
+> {%
+    client.test("创建按总数模式沽清配置", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        client.assert(response.contentType.mimeType === "application/json", "Content-Type 应为 JSON");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(json.data != null, "返回数据不应为空");
+        client.assert(json.data.sellOutType === "TOTAL", "沽清类型应为 TOTAL");
+        client.assert(json.data.totalLimit === 100, "总数限制应为 100");
+        client.assert(json.data.totalAutoCancelType === 1, "自动取消类型应为 1");
+        
+        // 保存配置ID供后续使用
+        client.global.set("configId", json.data.id);
+        client.log("创建的配置ID: " + json.data.id);
+    });
+%}
+
+### ============================================
+### 测试2: 查询所有餐品列表及剩余库存
+### ============================================
+GET {{baseUrl}}/api/sellout/dishes
+
+> {%
+    client.test("查询餐品列表及剩余库存", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(Array.isArray(json.data), "返回数据应为数组");
+        client.assert(json.data.length > 0, "餐品列表不应为空");
+        
+        // 查找有沽清设置的餐品
+        var hasSellOut = false;
+        for (var i = 0; i < json.data.length; i++) {
+            var item = json.data[i];
+            if (item.hasSellOut === true) {
+                hasSellOut = true;
+                client.assert(item.sellOutType != null, "有沽清设置的应有类型");
+                client.assert(item.remainingTotal != null || item.remainingPeriod != null, "应有剩余库存");
+                client.log("餐品: " + item.dishName + ", 剩余库存: " + (item.remainingTotal || item.remainingPeriod));
+            }
+        }
+        client.assert(hasSellOut, "应存在有沽清设置的餐品");
+    });
+%}
+
+### ============================================
+### 测试3: 查询已设置的沽清库存情况
+### ============================================
+GET {{baseUrl}}/api/sellout/status
+
+> {%
+    client.test("查询沽清库存状态", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(Array.isArray(json.data), "返回数据应为数组");
+        
+        if (json.data.length > 0) {
+            var item = json.data[0];
+            client.assert(item.dishName != null, "应有餐品名称");
+            client.assert(item.specName != null, "应有规格名称");
+            client.assert(item.sellOutTypeDesc != null, "应有沽清类型描述");
+            client.assert(item.remainingStock != null, "应有剩余库存");
+            client.log("沽清状态 - 餐品: " + item.dishName + ", 类型: " + item.sellOutTypeDesc + ", 剩余: " + item.remainingStock);
+        }
+    });
+%}
+
+### ============================================
+### 测试4: 检查库存 - 充足
+### ============================================
+GET {{baseUrl}}/api/sellout/check?dishId=1&specId=1&quantity=10
+
+> {%
+    client.test("检查库存充足", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(json.data === true, "库存应充足，返回 true");
+    });
+%}
+
+### ============================================
+### 测试5: 检查库存 - 不足
+### ============================================
+GET {{baseUrl}}/api/sellout/check?dishId=1&specId=1&quantity=999
+
+> {%
+    client.test("检查库存不足", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(json.data === false, "库存应不足，返回 false");
+    });
+%}
+
+### ============================================
+### 测试6: 扣减库存 - 成功
+### ============================================
+POST {{baseUrl}}/api/sellout/deduct
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "orderNo": "ORDER20250403001",
+  "quantity": 10
+}
+
+> {%
+    client.test("扣减库存成功", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(json.data === true, "扣减应成功，返回 true");
+        client.log("扣减订单 ORDER20250403001 成功");
+    });
+%}
+
+### ============================================
+### 测试7: 扣减后查询库存确认
+### ============================================
+GET {{baseUrl}}/api/sellout/status
+
+> {%
+    client.test("验证扣减后库存", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        var found = false;
+        for (var i = 0; i < json.data.length; i++) {
+            var item = json.data[i];
+            if (item.dishId === 1 && item.specId === 1) {
+                found = true;
+                client.assert(item.soldQuantity === 10, "已售数量应为 10");
+                client.assert(item.remainingStock === 90, "剩余库存应为 90");
+                client.log("验证成功 - 剩余库存: " + item.remainingStock + ", 已售: " + item.soldQuantity);
+            }
+        }
+        client.assert(found, "应找到对应的沽清配置");
+    });
+%}
+
+### ============================================
+### 测试8: 扣减库存 - 超额应失败
+### ============================================
+POST {{baseUrl}}/api/sellout/deduct
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "orderNo": "ORDER20250403002",
+  "quantity": 999
+}
+
+> {%
+    client.test("扣减库存超额应失败", function() {
+        // 预期会返回 500 错误或业务错误码
+        var json = response.body;
+        if (response.status === 200) {
+            client.assert(json.code === 500 || json.data === false, "超额扣减应失败");
+            client.assert(json.message != null, "应有错误消息");
+        }
+        client.log("超额扣减被阻止: " + json.message);
+    });
+%}
+
+### ============================================
+### 测试9: 回滚库存（取消订单）
+### ============================================
+POST {{baseUrl}}/api/sellout/rollback
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 1,
+  "orderNo": "ORDER20250403001",
+  "quantity": 10
+}
+
+> {%
+    client.test("回滚库存成功", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(json.data === true, "回滚应成功，返回 true");
+        client.log("回滚订单 ORDER20250403001 成功");
+    });
+%}
+
+### ============================================
+### 测试10: 回滚后查询库存确认
+### ============================================
+GET {{baseUrl}}/api/sellout/status
+
+> {%
+    client.test("验证回滚后库存", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        var found = false;
+        for (var i = 0; i < json.data.length; i++) {
+            var item = json.data[i];
+            if (item.dishId === 1 && item.specId === 1) {
+                found = true;
+                // 回滚后已售应为 0，剩余应为 100
+                client.assert(item.soldQuantity === 0, "已售数量应为 0");
+                client.assert(item.remainingStock === 100, "剩余库存应为 100");
+                client.log("验证成功 - 剩余库存: " + item.remainingStock + ", 已售: " + item.soldQuantity);
+            }
+        }
+        client.assert(found, "应找到对应的沽清配置");
+    });
+%}
+
+### ============================================
+### 测试11: 创建周期模式配置
+### ============================================
+POST {{baseUrl}}/api/sellout/config
+Content-Type: {{contentType}}
+
+{
+  "dishId": 2,
+  "specId": 4,
+  "sellOutType": "PERIOD",
+  "periodType": 2,
+  "periodSegments": [
+    {
+      "segmentName": "早餐",
+      "startTime": "06:00:00",
+      "endTime": "10:00:00",
+      "periodLimit": 10,
+      "sortOrder": 0
+    },
+    {
+      "segmentName": "午餐",
+      "startTime": "10:00:00",
+      "endTime": "14:00:00",
+      "periodLimit": 20,
+      "sortOrder": 1
+    },
+    {
+      "segmentName": "晚餐",
+      "startTime": "17:00:00",
+      "endTime": "21:00:00",
+      "periodLimit": 15,
+      "sortOrder": 2
+    }
+  ]
+}
+
+> {%
+    client.test("创建餐段周期模式配置", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(json.data != null, "返回数据不应为空");
+        client.assert(json.data.sellOutType === "PERIOD", "沽清类型应为 PERIOD");
+        client.assert(json.data.periodType === 2, "周期类型应为 2（餐段周期）");
+        client.assert(json.data.periodSegments != null, "应有餐段列表");
+        client.assert(json.data.periodSegments.length === 3, "应有 3 个餐段");
+        
+        client.global.set("periodConfigId", json.data.id);
+        client.log("创建的周期配置ID: " + json.data.id);
+    });
+%}
+
+### ============================================
+### 测试12: 创建组合模式配置
+### ============================================
+### 使用 dishId=1, specId=2 (宫保鸡丁大份，data.sql中未配置)
+POST {{baseUrl}}/api/sellout/config
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 2,
+  "sellOutType": "TOTAL_PERIOD",
+  "periodType": 1,
+  "combinedTotalLimit": 200,
+  "periodSegments": [
+    {
+      "segmentName": "全天",
+      "startTime": "00:00:00",
+      "endTime": "23:59:59",
+      "periodLimit": 30,
+      "sortOrder": 0
+    }
+  ]
+}
+
+> {%
+    client.test("创建组合模式配置", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(json.data != null, "返回数据不应为空");
+        client.assert(json.data.sellOutType === "TOTAL_PERIOD", "沽清类型应为 TOTAL_PERIOD");
+        client.assert(json.data.combinedTotalLimit === 200, "总数限制应为 200");
+        client.assert(json.data.periodType === 1, "周期类型应为 1");
+        
+        client.global.set("combinedConfigId", json.data.id);
+        client.log("创建的组合配置ID: " + json.data.id);
+    });
+%}
+
+### ============================================
+### 测试13: 更新沽清配置
+### ============================================
+### 注意：configId 是测试1中创建的，可能已被取消，这里用 combinedConfigId
+PUT {{baseUrl}}/api/sellout/config/{{combinedConfigId}}
+Content-Type: {{contentType}}
+
+{
+  "dishId": 1,
+  "specId": 2,
+  "sellOutType": "TOTAL_PERIOD",
+  "periodType": 1,
+  "combinedTotalLimit": 250,
+  "periodSegments": [
+    {
+      "segmentName": "全天",
+      "startTime": "00:00:00",
+      "endTime": "23:59:59",
+      "periodLimit": 40,
+      "sortOrder": 0
+    }
+  ]
+}
+
+> {%
+    client.test("更新沽清配置", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(json.data != null, "返回数据不应为空");
+        client.assert(json.data.combinedTotalLimit === 250, "组合总数限制应更新为 250");
+        client.assert(json.data.periodType === 1, "周期类型应为 1");
+        client.assert(json.data.periodSegments != null, "应有餐段列表");
+        client.assert(json.data.periodSegments[0].periodLimit === 40, "周期限量应更新为 40");
+        client.log("配置更新成功，新的总数限制: " + json.data.combinedTotalLimit);
+    });
+%}
+
+### ============================================
+### 测试14: 获取配置详情
+### ============================================
+GET {{baseUrl}}/api/sellout/config/{{combinedConfigId}}
+
+> {%
+    client.test("获取配置详情", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.assert(json.data != null, "返回数据不应为空");
+        client.assert(json.data.id == client.global.get("configId"), "ID 应匹配");
+        client.log("查询配置详情成功，ID: " + json.data.id);
+    });
+%}
+
+### ============================================
+### 测试15: 取消沽清配置
+### ============================================
+DELETE {{baseUrl}}/api/sellout/config/{{combinedConfigId}}
+
+> {%
+    client.test("取消沽清配置", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        client.assert(json.code === 200, "业务状态码应为 200");
+        client.log("配置 " + client.global.get("combinedConfigId") + " 已取消");
+    });
+%}
+
+### ============================================
+### 测试16: 确认取消后的状态
+### ============================================
+GET {{baseUrl}}/api/sellout/status
+
+> {%
+    client.test("验证取消后的状态", function() {
+        client.assert(response.status === 200, "响应状态码应为 200");
+        
+        var json = response.body;
+        var found = false;
+        for (var i = 0; i < json.data.length; i++) {
+            var item = json.data[i];
+            if (item.configId == client.global.get("combinedConfigId")) {
+                found = true;
+                client.assert(item.status === "已取消", "状态应为已取消");
+                client.log("验证取消成功，配置状态: " + item.status);
+            }
+        }
+        // 被取消的配置可能不再出现在生效列表中
+        if (!found) {
+            client.log("被取消的配置已从生效列表中移除");
+        }
+    });
+%}
+
+### ============================================
+### 测试报告总结
+### ============================================
+### 上述测试覆盖了以下场景：
+### 1. 按总数模式的创建、查询、扣减、回滚、取消
+### 2. 按周期模式（餐段周期）的创建
+### 3. 组合模式的创建
+### 4. 库存充足性检查
+### 5. 库存扣减和回滚的准确性验证
+### 6. 超额扣减的阻止
+### 
+### 运行方式：
+### 1. 在 IntelliJ IDEA 中打开 http-requests-with-tests.http 文件
+### 2. 点击行号旁边的绿色运行按钮执行单个请求
+### 3. 或使用 "Run All Requests in File" 执行所有测试
